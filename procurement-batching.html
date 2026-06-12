@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Procurement Batching — Supplier Splitter</title>
+<!-- Excel libraries from cdnjs: SheetJS (reading) + ExcelJS (styled writing) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<style>
+  :root{
+    --bg:#f1f4f9; --card:#ffffff; --ink:#1f2937; --muted:#6b7280;
+    --accent:#2563eb; --accent-dark:#1d4ed8; --line:#e5e7eb;
+    --warn-bg:#fef3c7; --warn-ink:#92400e; --err-bg:#fee2e2; --err-ink:#991b1b;
+    --ok-bg:#dcfce7; --ok-ink:#166534;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  header{background:#111827;color:#fff;padding:18px 24px}
+  header h1{margin:0;font-size:19px;font-weight:650}
+  header p{margin:4px 0 0;color:#9ca3af;font-size:13px}
+  main{max-width:1280px;margin:0 auto;padding:18px 24px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        box-shadow:0 1px 2px rgba(16,24,40,.05);padding:18px;margin-top:16px}
+  .card h2{margin:0 0 10px;font-size:15px;font-weight:650}
+  /* upload */
+  #dropzone{border:2px dashed #c3cfe0;border-radius:12px;padding:34px 20px;text-align:center;
+            cursor:pointer;transition:.15s;background:#f8fafc}
+  #dropzone.drag{border-color:var(--accent);background:#eff6ff}
+  #dropzone .big{font-size:16px;font-weight:600}
+  #dropzone .sub{color:var(--muted);margin-top:6px;font-size:13px}
+  #fileInfo{display:none;margin-top:12px;font-size:13px;color:var(--ink)}
+  #fileInfo b{font-weight:650}
+  .chip{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:999px;
+        padding:2px 10px;margin:2px 4px 2px 0;font-size:12px}
+  /* options */
+  .optrow{display:flex;flex-wrap:wrap;gap:18px;align-items:center}
+  .optrow label{display:flex;gap:8px;align-items:center;cursor:pointer;font-size:13.5px}
+  .optrow input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+  .opthint{color:var(--muted);font-size:12px;margin-top:8px}
+  /* buttons */
+  button{font:inherit;border:0;border-radius:9px;padding:9px 16px;cursor:pointer}
+  .btn-primary{background:var(--accent);color:#fff;font-weight:600}
+  .btn-primary:hover{background:var(--accent-dark)}
+  .btn-primary:disabled{background:#9db4e8;cursor:not-allowed}
+  .btn-ghost{background:#eef2f7;color:var(--ink)}
+  .btn-ghost:hover{background:#e2e8f0}
+  .btn-sm{padding:6px 12px;font-size:12.5px}
+  /* banners */
+  .banner{border-radius:10px;padding:10px 14px;margin-top:12px;font-size:13px;display:none}
+  .banner.warn{background:var(--warn-bg);color:var(--warn-ink)}
+  .banner.err{background:var(--err-bg);color:var(--err-ink)}
+  .banner.ok{background:var(--ok-bg);color:var(--ok-ink)}
+  .banner ul{margin:6px 0 0 18px;padding:0}
+  /* stats */
+  #stats{display:none}
+  .statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .stat{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .stat .v{font-size:22px;font-weight:700}
+  .stat .l{color:var(--muted);font-size:12px;margin-top:2px}
+  .stat.kpi{background:#fffbeb;border-color:#fde68a}
+  .stat.kpi .v{color:#b45309}
+  .stat .extra{font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.5}
+  #methodline{color:var(--muted);font-size:12px;margin-top:10px}
+  /* tables */
+  .tablewrap{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
+  table{border-collapse:collapse;width:100%;font-size:12.8px}
+  thead th{position:sticky;top:0;background:#1f2937;color:#fff;font-weight:600;text-align:left;
+           padding:8px 10px;white-space:nowrap;z-index:2}
+  tbody td{padding:6px 10px;border-top:1px solid rgba(0,0,0,.05);vertical-align:top}
+  tr.ghead td{font-weight:700;font-size:13px;padding:8px 10px}
+  tr.flagrow td{background:#fee2e2 !important;color:#991b1b}
+  tr.fhead td{background:#fecaca !important;color:#7f1d1d;font-weight:700}
+  td.num{text-align:right;white-space:nowrap}
+  .swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;
+          vertical-align:-1px;border:1px solid rgba(0,0,0,.12)}
+  /* rules */
+  details.rules summary{cursor:pointer;font-weight:650;font-size:15px}
+  #rulesTA{width:100%;height:320px;margin-top:12px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+           border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical;background:#fbfdff}
+  .ruleshelp{color:var(--muted);font-size:12.5px;margin-top:10px;line-height:1.55}
+  .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+  #rulesMsg{font-size:12.5px;margin-left:6px}
+  #rulesMsg.ok{color:var(--ok-ink)} #rulesMsg.err{color:var(--err-ink)}
+  footer{max-width:1280px;margin:0 auto;padding:0 24px 28px;color:var(--muted);font-size:12px}
+  .hidden{display:none !important}
+  #downloadRow{display:none;margin-top:14px;gap:10px;align-items:center;flex-wrap:wrap}
+  #downloadRow.show{display:flex}
+  #downloadName{color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Procurement Batching — Supplier Splitter</h1>
+  <p>Drop a planned-order Excel export (.xlsx) → rows are grouped into per-supplier purchase batches → review on screen → download a color-coded workbook. Everything runs locally in your browser; no data is uploaded anywhere.</p>
+</header>
+<main>
+  <div id="libBanner" class="banner err"></div>
+
+  <div class="card">
+    <div id="dropzone">
+      <div class="big">Drop your .xlsx file here, or click to browse</div>
+      <div class="sub">Expected Lithuanian columns: Prekės Nr. · Produkto pavadinimas · Reikalaujamas kiekis · Vienetas · Pristatymo data · Tiekėjas · Produkto kategorija · Projekto ID</div>
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.xlsm" style="display:none">
+    </div>
+    <div id="fileInfo"></div>
+    <div id="parseBanner" class="banner warn"></div>
+    <div id="errBanner" class="banner err"></div>
+  </div>
+
+  <div class="card">
+    <h2>Options</h2>
+    <div class="optrow">
+      <label><input type="checkbox" id="optMerge" checked>
+        Merge duplicate product codes <span style="color:var(--muted)">(sum qty, keep earliest delivery date)</span></label>
+      <label><input type="checkbox" id="optExclude">
+        Exclude flagged rows from the export <span style="color:var(--muted)">(NENAUDOTI, Fuel/Vehicle, Internal/Custom)</span></label>
+    </div>
+    <div class="opthint">When “Exclude flagged rows” is off, flagged rows are kept at the bottom of the batch sheet, marked in red. Options re-apply instantly to the loaded file.</div>
+  </div>
+
+  <div class="card">
+    <details class="rules" id="rulesDetails">
+      <summary>Detection rules (editable) <span id="rulesOrigin" class="chip hidden"></span></summary>
+      <div class="ruleshelp">
+        <b>Pass 1</b> — product-code prefix → supplier (<code>prefixMap</code>, longest prefix wins; <code>conditionalPrefixes</code> disambiguate by words in the product name, e.g. <code>20-SCHN-</code> → Schneeberger vs Schneider Electric).<br>
+        <b>Pass 2</b> — if no prefix matched: keyword in the product name → supplier (<code>keywordMap</code>, case-insensitive). Keywords made only of letters match whole words (so <code>GARANT</code> does not hit “GARANTIJA”); keywords with digits/dashes, or ending in <code>*</code>, match as a prefix-stem (so <code>ZCD*</code> hits “ZCD21”).<br>
+        <b>Pass 3</b> — <code>specialNameRules</code>: regex or all/any keyword combos checked against code + name (Axelent U-numbers, PE1000 custom parts, Norelem-style part numbers, GN catalog items, 8-digit Maedler numbers).<br>
+        <b>Flags</b> — <code>flagNameKeywords</code> (e.g. NENAUDOTI) and <code>flagSuppliers</code> mark rows for exclusion. <code>categoryGroups</code> sort after named brands; <code>genericLabel</code> is the fallback batch.<br>
+        Edits live in this panel (and your browser cache once applied) — use <b>Export rules</b> to save a JSON file you can re-import later or share. The defaults are embedded in this HTML file and always recoverable via <b>Reset</b>.
+      </div>
+      <textarea id="rulesTA" spellcheck="false"></textarea>
+      <div class="btnrow">
+        <button class="btn-primary btn-sm" id="applyRulesBtn">Apply rules</button>
+        <button class="btn-ghost btn-sm" id="exportRulesBtn">Export rules (.json)</button>
+        <button class="btn-ghost btn-sm" id="importRulesBtn">Import rules (.json)</button>
+        <input type="file" id="importRulesInput" accept=".json,application/json" style="display:none">
+        <button class="btn-ghost btn-sm" id="resetRulesBtn">Reset to built-in defaults</button>
+        <span id="rulesMsg"></span>
+      </div>
+    </details>
+  </div>
+
+  <div class="card" id="stats">
+    <h2>Results</h2>
+    <div class="statgrid">
+      <div class="stat"><div class="v" id="stLines">–</div><div class="l">Lines parsed</div><div class="extra" id="stLinesExtra"></div></div>
+      <div class="stat"><div class="v" id="stBatches">–</div><div class="l">Supplier batches</div></div>
+      <div class="stat"><div class="v" id="stBiggest">–</div><div class="l">Biggest batch</div><div class="extra" id="stBiggestExtra"></div></div>
+      <div class="stat kpi"><div class="v" id="stGeneric">–</div><div class="l">Generic / To Identify lines (KPI — keep low)</div><div class="extra" id="stGenericExtra"></div></div>
+      <div class="stat"><div class="v" id="stFlagged">–</div><div class="l">Flagged lines</div><div class="extra" id="stFlaggedExtra"></div></div>
+    </div>
+    <div id="methodline"></div>
+    <div id="downloadRow">
+      <button class="btn-primary" id="downloadBtn">⬇ Download batched workbook</button>
+      <span id="downloadName"></span>
+    </div>
+  </div>
+
+  <div class="card hidden" id="summaryCard">
+    <h2>Batch summary</h2>
+    <div class="tablewrap">
+      <table id="summaryTable">
+        <thead><tr><th>Batch #</th><th>Supplier / Brand</th><th>Lines</th><th>Unique codes</th><th>Total qty</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card hidden" id="detailCard">
+    <h2>Supplier batches</h2>
+    <div class="tablewrap">
+      <table id="detailTable">
+        <thead><tr>
+          <th>Supplier / Brand</th><th>Product Code</th><th>Product Name</th><th>Qty</th><th>Unit</th>
+          <th>Delivery Date</th><th>Existing Supplier</th><th>Category</th><th>Project ID</th><th>Notes</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<footer>
+  Single-file local tool. Excel libraries load from cdnjs on first open (your browser may cache them afterwards); your order data never leaves this computer.
+  Export filename: <code>Purchase_Batches_&lt;original filename&gt;.xlsx</code>.
+</footer>
+
+<script>
+/*==PURE_LOGIC_START==*/
+'use strict';
+
+/* ---------------------------------------------------------------- *
+ *  Default detection rules (editable in the UI panel)              *
+ * ---------------------------------------------------------------- */
+const DEFAULT_RULES = {
+  genericLabel: "Generic / To Identify",
+
+  prefixMap: {
+    "20-ABBX-": "ABB",            "20-ASCO-": "ASCO",            "20-ALUS-": "Alusic",
+    "20-ALUT-": "Alutec",         "20-ASAH-": "ASAHI",           "20-ATXX-": "AT Sensor",
+    "20-BASL-": "Basler",         "20-BECK-": "Beckhoff",        "20-BENE-": "Bene Inox",
+    "20-BLIC-": "Blickle",        "20-BONF-": "Bonfiglioli",     "20-BOSH-": "Bosch Rexroth",
+    "20-DATA-": "Datalogic",      "20-ELES-": "Elesa+Ganter",    "20-ERRE-": "ERREDI",
+    "20-ETPX-": "ETP Transmission","20-EUCH-": "EUCHNER",        "20-EWEL-": "Ewellix",
+    "20-FEST-": "FESTO",          "20-HABA-": "Habasit",         "20-HAKL-": "Haklift",
+    "20-HILT-": "Hilti",          "20-HIWI-": "Hiwin",           "20-HOKU-": "Hokuyo",
+    "20-IFMX-": "IFM",            "20-IGUS-": "IGUS",            "20-IGUS ": "IGUS",
+    "20-INVE-": "Invematic",      "20-ISBX-": "ISB",             "20-ITEM-": "Item",
+    "20-JACO-": "JACOB",          "20-JLXX-": "JLX Industry",    "20-KJEL-": "Kjellberg",
+    "20-KRAU-": "Kraus",          "20-KRAUS-": "Kraus",          "20-LAPP-": "Lapp",
+    "20-LEIN-": "Leine Linde",    "20-LENZ-": "Lenze",           "20-LINA-": "Linatex",
+    "20-LOCI-": "Locinox",        "20-MAED-": "Maedler",         "20-MASI-": "MASINO",
+    "20-MAST-": "MASTERFLEX",     "20-MOBI-": "Mobil/Lubricants","20-MURT-": "Murtfeldt",
+    "20-OBOX-": "OBO Bettermann", "20-OPTI-": "Optibelt",        "20-OSKA-": "OSKAR SUOMI",
+    "20-PHOE-": "Phoenix Contact","20-REIK-": "REIKU",           "20-RITT-": "Rittal",
+    "20-RUDX-": "RUD",            "20-RWXX-": "R+W",             "20-SCHM-": "Schmersal",
+    "20-SERV-": "SERVOMECH",      "20-SEWX-": "SEW",             "20-SICK-": "SICK",
+    "20-SIEM-": "Siemens",        "20-SKFX-": "SKF",             "20-SKSX-": "SKS",
+    "20-SMCX-": "SMC",            "20-SMPL-": "Siempelkamp",     "20-STAUF-": "STAUFF",
+    "20-TAMT-": "Tamtron",        "20-TELTO-": "Teltonika",      "20-TROA-": "Weland",
+    "20-TUBE-": "Tubes International","20-ZEMI-": "ZEMIC",       "20-ZIMM-": "Zimmer",
+    "20-3MXX-": "3M / PPE",
+
+    "A30PRO-AL-ALUS": "Alusic",   "A30PRO-AL-ITEM": "Item",      "A30PRO-AL-BOSH": "Bosch Rexroth",
+    "A30PRO-AL-": "Alutec",       "A30KAM-AL-": "Alutec",
+    "A30VAM-": "Steel & Metal Stock", "A30LAK-": "Steel & Metal Stock",
+    "A30KAM-": "Steel & Metal Stock", "A30STR-": "Steel & Metal Stock",
+    "A30SIJ-": "Steel & Metal Stock",
+    "A15TEP-": "Lubricants/Consumables", "A15DAZ-": "Paints/Consumables",
+    "A35MED-": "Logistics/Pallets",      "A35MET-": "Logistics/Pallets",
+    "A55FAN-": "Timber/Plywood",         "A65MEDGA-": "Timber/Plywood",
+    "D10SVA-": "Workshop Consumables",
+    "D30GRE-": "Workshop Tools",  "D30SLF-": "Workshop Tools",   "D30PJO-": "Workshop Tools",
+    "D30SUV-KATO-KJEL": "Kjellberg",
+    "D30PJO-DSKA-GARA": "Garant / Hoffmann",
+    "D30KIT-ANTG-GEBU": "GEBUWIN",
+    "D40KIT-SABL-SCHN": "Schneeberger",
+    "D40KIT-": "Workshop Consumables",
+    "D40TVI-": "Internal/Custom",
+    "D40ZYM-": "Workshop Consumables", "D40IZO-": "Workshop Consumables",
+    "D40LAI-BALA-": "TECNA",
+    "F10RNK-": "Workshop Tools/Instruments",
+    "F10SRI-SRGK-GARA": "Garant / Hoffmann",
+    "F10SRI-SRGK-FANA": "Fanar",
+    "F10RAN-SPAU-DEST": "DESTACO",
+    "F10KEL-GERV-GEBU": "GEBUWIN",
+    "F10KOP-": "HAILO",
+    "10KEL-": "Green Pin",
+    "H10AKI-": "3M / PPE", "H10AUS-": "3M / PPE", "H10GLV-": "3M / PPE",
+    "O30IRE-": "Welding Equipment",
+    "R10-": "Fuel/Vehicle"
+  },
+
+  conditionalPrefixes: [
+    { "prefix": "20-SCHN-",
+      "anyInName": ["KRUMPLIASTIEBIS", "ZST", "MST", "SCHNEEBERGER"],
+      "ifMatch": "Schneeberger", "otherwise": "Schneider Electric" },
+    { "prefix": "A30PRO-KT-",
+      "anyInName": ["TECOM"],
+      "ifMatch": "Tecom", "otherwise": "Custom Profiles" }
+  ],
+
+  keywordMap: {
+    "BECKHOFF": "Beckhoff", "BECHKOFF": "Beckhoff", "BECKOFF": "Beckhoff",
+    "EL1008": "Beckhoff", "EL1904": "Beckhoff", "EL2008": "Beckhoff", "EL2904": "Beckhoff",
+    "EL5152": "Beckhoff", "EL6631": "Beckhoff", "EL9011": "Beckhoff", "EL9410": "Beckhoff",
+    "EL9550": "Beckhoff", "EK1100": "Beckhoff",
+    "SCHNEIDER": "Schneider Electric", "TESYS": "Schneider Electric",
+    "A9F74": "Schneider Electric", "LC1D": "Schneider Electric", "GV2P": "Schneider Electric",
+    "LP1K": "Schneider Electric", "ZB5A": "Schneider Electric", "ZBE10": "Schneider Electric",
+    "ZBVB": "Schneider Electric", "XVB7C": "Schneider Electric", "XALG": "Schneider Electric",
+    "ZCD*": "Schneider Electric", "ZCY*": "Schneider Electric", "ZCE*": "Schneider Electric",
+    "NSX*": "Schneider Electric", "C163TM": "Schneider Electric", "CAD32BD": "Schneider Electric",
+    "GVAN*": "Schneider Electric", "RMNF*": "Schneider Electric",
+    "SIEMENS": "Siemens", "SIMATIC": "Siemens", "6ES7": "Siemens", "KTP700": "Siemens", "6GK5": "Siemens",
+    "DATALOGIC": "Datalogic", "IS-12-G": "Datalogic", "IS-18-H": "Datalogic", "CBX100": "Datalogic",
+    "PHOENIX CONTACT": "Phoenix Contact", "PHOENIX": "Phoenix Contact",
+    "QUINT4": "Phoenix Contact", "SACC-M12": "Phoenix Contact", "QPD": "Phoenix Contact",
+    "SENSOPART": "SensoPart", "FT 25": "SensoPart", "FR 25": "SensoPart", "FT55": "SensoPart",
+    "FT 55": "SensoPart", "GRTE18S": "SensoPart", "R4-6LB": "SensoPart",
+    "SICK": "SICK", "DFV60A": "SICK",
+    "KEYENCE": "Keyence",
+    "BAUMER": "Baumer", "EIL580": "Baumer",
+    "RITTAL": "Rittal", "VX25": "Rittal",
+    "LAPP": "Lapp", "OLFLEX": "Lapp", "ÖLFLEX": "Lapp", "EPIC": "Lapp", "UNITRONIC": "Lapp",
+    "ALUTEC": "Alutec", "SISTEMA 30/6": "Alutec", "SISTEMA 40/8": "Alutec", "SISTEMA 45/8": "Alutec",
+    "ALUSIC": "Alusic",
+    "ITEM": "Item",
+    "MAEDLER": "Maedler", "SEDIS": "Maedler",
+    "HIWIN": "Hiwin", "EWELLIX": "Ewellix", "IGUS": "IGUS", "SKF": "SKF",
+    "STIEBER": "Stieber", "ISB": "ISB", "RENOLD": "Renold",
+    "MOREK": "Morek", "LANDEFELD": "Landefeld", "HAUPA": "Haupa",
+    "OBO": "OBO Bettermann", "EATON": "Eaton", "EFEN": "EFEN",
+    "LESJOFORS": "Lesjofors", "NORMA": "NORMA",
+    "OPTIBELT": "Optibelt", "LINATEX": "Linatex", "HABASIT": "Habasit", "MURTFELDT": "Murtfeldt",
+    "HILTI": "Hilti", "HAS-U": "Hilti", "HVU2": "Hilti", "S-KA M": "Hilti", "HIT-HY": "Hilti",
+    "KRAUS": "Kraus",
+    "ELESA GANTER": "Elesa+Ganter", "ELESA": "Elesa+Ganter",
+    "LOCINOX": "Locinox", "RUD": "RUD", "HAKLIFT": "Haklift", "BLICKLE": "Blickle",
+    "IFM": "IFM", "LEINE LINDE": "Leine Linde", "BONFIGLIOLI": "Bonfiglioli",
+    "TELTONIKA": "Teltonika", "EUCHNER": "EUCHNER", "R+W": "R+W", "MASINO": "MASINO",
+    "ETP TRANSMISSION": "ETP Transmission", "HOKUYO": "Hokuyo", "SEW": "SEW",
+    "SERVOMECH": "SERVOMECH", "SKS": "SKS",
+    "GEMBIRD": "Gembird", "YASKAWA": "Yaskawa", "MOLEX": "Molex", "NORD-LOCK": "Nord-Lock",
+    "INVEMATIC": "Invematic", "TAMTRON": "Tamtron", "ZEMIC": "ZEMIC", "ASAHI": "ASAHI",
+    "3M": "3M / PPE", "PELTOR": "3M / PPE", "ADFLO": "3M / PPE", "TOLSEN": "3M / PPE", "JSP": "3M / PPE",
+    "GARANT": "Garant / Hoffmann", "PFERD": "Garant / Hoffmann",
+    "FESTO": "FESTO", "SMC": "SMC",
+    "BOSCH REXROTH": "Bosch Rexroth", "BOSH REXROTH": "Bosch Rexroth",
+    "ASCO": "ASCO", "STAUFF": "STAUFF", "JACOB": "JACOB", "MASTERFLEX": "MASTERFLEX",
+    "BENE INOX": "Bene Inox", "JLX INDUSTRY": "JLX Industry", "DESTACO": "DESTACO",
+    "GEBUWIN": "GEBUWIN", "ROBATECH": "Robatech", "SPRAYING SYSTEMS": "Spraying Systems",
+    "TUBES INTERNATIONAL": "Tubes International", "OSKAR SUOMI": "OSKAR SUOMI",
+    "KJELLBERG": "Kjellberg", "SCHMERSAL": "Schmersal", "MOVEX": "Movex", "ERREDI": "ERREDI",
+    "TECNA": "TECNA", "ZIMMER": "Zimmer", "REIKU": "REIKU",
+    "WURTH": "Würth", "WÜRTH": "Würth", "RIVIT": "Rivit", "MAGYS": "Magys", "WELAND": "Weland",
+    "SCHNEEBERGER": "Schneeberger", "HAILO": "HAILO", "GREEN PIN": "Green Pin",
+    "FANAR": "Fanar", "PIAB": "Piab", "SIEMPELKAMP": "Siempelkamp",
+    "DANFOSS": "Danfoss", "FC51": "Danfoss", "FC-051": "Danfoss",
+    "MENNEKES": "Mennekes", "NEDERMAN": "Nederman", "TECOM": "Tecom", "JET": "JET (hydraulic)",
+    "LENOVO": "Lenovo", "THINKVISION": "Lenovo",
+    "DELL": "Dell", "P2424HT": "Dell",
+    "LOGITECH": "Logitech", "MK120": "Logitech"
+  },
+
+  specialNameRules: [
+    { "match": "regex",  "pattern": "\\bU(001|401|402|403|601)\\d{6,}", "supplier": "Axelent (Safety Fencing)" },
+    { "match": "regex",  "pattern": "071396514",                        "supplier": "Axelent (Safety Fencing)" },
+    { "match": "allAny", "all": ["PE1000"],
+      "any": ["BRĖŽIN", "KREIPIAN", "KALADĖL", "BORTAS"],
+      "supplier": "Custom PE1000 Parts" },
+    { "match": "regex",  "pattern": "\\b(632|637|685)\\d{5}\\b",        "supplier": "Norelem" },
+    { "match": "regex",  "pattern": "\\bGN ?\\d{1,4}\\b",               "supplier": "Elesa+Ganter" },
+    { "match": "regex",  "pattern": "\\(\\d{8}\\)",                     "supplier": "Maedler" }
+  ],
+
+  flagNameKeywords: {
+    "NENAUDOTI": "EXCLUDE — marked do-not-use"
+  },
+
+  flagSuppliers: {
+    "Fuel/Vehicle": "Fuel/Vehicle — excluded from POs",
+    "Internal/Custom": "Internal/Custom — not a purchase item"
+  },
+
+  categoryGroups: [
+    "Steel & Metal Stock", "Lubricants/Consumables", "Paints/Consumables",
+    "Logistics/Pallets", "Timber/Plywood", "Workshop Consumables",
+    "Workshop Tools", "Workshop Tools/Instruments", "Welding Equipment",
+    "Custom Profiles", "Custom PE1000 Parts"
+  ]
+};
+
+/* ---------------------------------------------------------------- *
+ *  Small helpers                                                   *
+ * ---------------------------------------------------------------- */
+const UC = v => String(v == null ? '' : v).toUpperCase();
+const strTrim = v => v == null ? '' : String(v).trim();
+const isAlnumChar = ch => /[\p{L}\p{N}]/u.test(ch);
+const round3 = n => n == null ? null : Math.round(n * 1000) / 1000;
+
+function parseQty(v) {
+  if (typeof v === 'number' && isFinite(v)) return v;
+  if (v == null) return null;
+  let s = String(v).trim();
+  if (!s) return null;
+  s = s.replace(/[\s ]/g, '');
+  const hasComma = s.includes(','), hasDot = s.includes('.');
+  if (hasComma && hasDot) s = s.replace(/\./g, '').replace(/,/g, '.');
+  else if (hasComma) s = s.replace(/,/g, '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/* Excel serial / Date / string date → {iso, display} */
+function excelDateToParts(v) {
+  if (v == null || v === '') return { iso: '', display: '' };
+  if (v instanceof Date && !isNaN(v)) {
+    const iso = v.toISOString().slice(0, 10);
+    return { iso, display: iso };
+  }
+  if (typeof v === 'number' && isFinite(v)) {
+    if (v > 20000 && v < 80000) {            // plausible Excel date serial (1954…2118)
+      const d = new Date(Math.round((v - 25569) * 86400000));
+      const iso = d.toISOString().slice(0, 10);
+      return { iso, display: iso };
+    }
+    return { iso: '', display: String(v) };
+  }
+  const s = String(v).trim();
+  if (!s) return { iso: '', display: '' };
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return { iso: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, display: s };
+  m = s.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/);
+  if (m) return { iso: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, display: s };
+  return { iso: '', display: s };
+}
+
+/* pastel color pair (row bg + stronger group-header bg) as RRGGBB hex */
+function hslToHex(h, s, l) {
+  const a = s * Math.min(l, 1 - l);
+  const f = n => {
+    const k = (n + h / 30) % 12;
+    const c = l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+    return Math.round(255 * c).toString(16).padStart(2, '0').toUpperCase();
+  };
+  return f(0) + f(8) + f(4);
+}
+function pastelPair(i) {
+  const h = (i * 137.508) % 360;               // golden-angle hue steps → well separated colors
+  return { bg: hslToHex(h, 0.62, 0.90), head: hslToHex(h, 0.58, 0.80) };
+}
+
+/* ---------------------------------------------------------------- *
+ *  Rules compilation + supplier detection                          *
+ * ---------------------------------------------------------------- */
+function compileRules(rules) {
+  const r = rules || DEFAULT_RULES;
+  const prefixes = [];
+  for (const [p, s] of Object.entries(r.prefixMap || {}))
+    prefixes.push({ prefix: UC(p), kind: 'plain', supplier: s });
+  for (const cp of (r.conditionalPrefixes || []))
+    prefixes.push({ prefix: UC(cp.prefix), kind: 'cond',
+                    anyInName: (cp.anyInName || []).map(UC),
+                    ifMatch: cp.ifMatch, otherwise: cp.otherwise });
+  prefixes.sort((a, b) => b.prefix.length - a.prefix.length);
+
+  const keywords = Object.entries(r.keywordMap || {}).map(([k, s]) => {
+    let key = UC(k).trim(), stem = false;
+    if (key.endsWith('*')) { stem = true; key = key.slice(0, -1); }
+    const pureAlpha = /^[\p{L}]+$/u.test(key);
+    return { key, supplier: s, fullWord: pureAlpha && !stem };
+  }).filter(k => k.key).sort((a, b) => b.key.length - a.key.length);
+
+  const specials = (r.specialNameRules || []).map(rule => {
+    if (rule.match === 'regex') {
+      let re = null;
+      try { re = new RegExp(rule.pattern, 'u'); }
+      catch (e) { try { re = new RegExp(rule.pattern); } catch (e2) { re = null; } }
+      return { ...rule, re };
+    }
+    return { ...rule, allUC: (rule.all || []).map(UC), anyUC: (rule.any || []).map(UC) };
+  });
+
+  const flagKeywords = Object.entries(r.flagNameKeywords || {}).map(([k, v]) => ({ key: UC(k), reason: v }));
+
+  return {
+    raw: r, prefixes, keywords, specials, flagKeywords,
+    flagSuppliers: r.flagSuppliers || {},
+    generic: r.genericLabel || "Generic / To Identify",
+    categoryGroups: new Set(r.categoryGroups || [])
+  };
+}
+
+/* keyword matching: left boundary always; right boundary only for pure-letter keywords */
+function keywordHit(nameUC, kw) {
+  let idx = nameUC.indexOf(kw.key);
+  while (idx !== -1) {
+    const before = idx > 0 ? nameUC[idx - 1] : '';
+    const afterIdx = idx + kw.key.length;
+    const after = afterIdx < nameUC.length ? nameUC[afterIdx] : '';
+    const leftOK = !before || !isAlnumChar(before);
+    const rightOK = !kw.fullWord || !after || !isAlnumChar(after);
+    if (leftOK && rightOK) return true;
+    idx = nameUC.indexOf(kw.key, idx + 1);
+  }
+  return false;
+}
+
+function detectSupplier(code, name, compiled) {
+  const codeUC = UC(code).trim();
+  const nameUC = UC(name);
+  const hay = (codeUC + ' ' + nameUC).trim();
+
+  if (codeUC) {                                          // Pass 1 — code prefix
+    for (const p of compiled.prefixes) {
+      if (codeUC.startsWith(p.prefix)) {
+        if (p.kind === 'plain') return { supplier: p.supplier, method: 'prefix' };
+        const hit = p.anyInName.some(k => nameUC.includes(k));
+        return { supplier: hit ? p.ifMatch : p.otherwise, method: 'prefix' };
+      }
+    }
+  }
+  if (nameUC) {                                          // Pass 2 — name keyword
+    for (const kw of compiled.keywords)
+      if (keywordHit(nameUC, kw)) return { supplier: kw.supplier, method: 'keyword' };
+  }
+  for (const sp of compiled.specials) {                  // Pass 3 — special rules (code + name)
+    if (sp.re) { if (sp.re.test(hay)) return { supplier: sp.supplier, method: 'special' }; }
+    else if (sp.allUC) {
+      const allOK = sp.allUC.length && sp.allUC.every(k => hay.includes(k));
+      const anyOK = !sp.anyUC.length || sp.anyUC.some(k => hay.includes(k));
+      if (allOK && anyOK) return { supplier: sp.supplier, method: 'special' };
+    }
+  }
+  return { supplier: compiled.generic, method: 'none' };
+}
+
+function getFlag(row, compiled) {
+  const hay = UC(row.code) + ' ' + UC(row.name);
+  for (const fk of compiled.flagKeywords)
+    if (hay.includes(fk.key)) return fk.reason;
+  if (Object.prototype.hasOwnProperty.call(compiled.flagSuppliers, row.supplier))
+    return compiled.flagSuppliers[row.supplier];
+  return null;
+}
+
+/* ---------------------------------------------------------------- *
+ *  Sheet parsing (array-of-arrays → row objects)                   *
+ * ---------------------------------------------------------------- */
+const COLUMN_DEFS = [
+  { key: 'code',        label: 'Prekės Nr.',           exact: ['prekes nr.', 'prekes nr'], fuzzy: 'prekes nr' },
+  { key: 'name',        label: 'Produkto pavadinimas', exact: ['produkto pavadinimas'],    fuzzy: 'pavadinim' },
+  { key: 'qty',         label: 'Reikalaujamas kiekis', exact: ['reikalaujamas kiekis'],    fuzzy: 'kiekis' },
+  { key: 'unit',        label: 'Vienetas',             exact: ['vienetas'],                fuzzy: 'vienet' },
+  { key: 'date',        label: 'Pristatymo data',      exact: ['pristatymo data'],         fuzzy: 'pristatymo' },
+  { key: 'supplierRef', label: 'Tiekėjas',             exact: ['tiekejas'],                fuzzy: 'tiekej' },
+  { key: 'category',    label: 'Produkto kategorija',  exact: ['produkto kategorija'],     fuzzy: 'kategorij' },
+  { key: 'project',     label: 'Projekto ID',          exact: ['projekto id'],             fuzzy: 'projekt' }
+];
+
+function normHeader(v) {
+  return String(v == null ? '' : v).toLowerCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/\s+/g, ' ').replace(/:$/, '').trim();
+}
+
+function findHeader(aoa) {
+  let best = { idx: 0, score: 0, map: {} };
+  const limit = Math.min(aoa.length, 15);
+  for (let i = 0; i < limit; i++) {
+    const cells = (aoa[i] || []).map(normHeader);
+    const map = {}; let score = 0;
+    for (const def of COLUMN_DEFS) {
+      let col = -1;
+      for (let c = 0; c < cells.length; c++)
+        if (cells[c] && def.exact.includes(cells[c]) && !Object.values(map).includes(c)) { col = c; break; }
+      if (col === -1)
+        for (let c = 0; c < cells.length; c++)
+          if (cells[c] && cells[c].includes(def.fuzzy) && !Object.values(map).includes(c)) { col = c; break; }
+      if (col !== -1) { map[def.key] = col; score++; }
+    }
+    if (score > best.score) best = { idx: i, score, map };
+  }
+  return best;
+}
+
+function parseRows(aoa, headerInfo) {
+  const rows = [], warnings = [];
+  const map = headerInfo.map;
+  const missing = COLUMN_DEFS.filter(d => map[d.key] == null).map(d => d.label);
+  if (missing.length)
+    warnings.push('Missing column(s): ' + missing.join(', ') + ' — those fields will be empty.');
+  let unparsedQty = 0;
+  for (let i = headerInfo.idx + 1; i < aoa.length; i++) {
+    const arr = aoa[i];
+    if (!arr || !arr.length) continue;
+    const get = k => map[k] == null ? null : arr[map[k]];
+    const code = strTrim(get('code'));
+    const name = strTrim(get('name'));
+    if (!code && !name) continue;                         // empty / spacer row
+    const qtyRaw = get('qty');
+    const qty = parseQty(qtyRaw);
+    if (qty == null && qtyRaw != null && String(qtyRaw).trim() !== '') unparsedQty++;
+    const dp = excelDateToParts(get('date'));
+    rows.push({
+      idx: i, rowNum: i + 1, code, name, qty, qtyRaw,
+      unit: strTrim(get('unit')),
+      dateISO: dp.iso, dateDisplay: dp.display,
+      supplierRef: strTrim(get('supplierRef')),
+      category: strTrim(get('category')),
+      project: strTrim(get('project'))
+    });
+  }
+  if (unparsedQty)
+    warnings.push(unparsedQty + ' quantity value(s) could not be read as numbers — kept as text, excluded from totals.');
+  return { rows, warnings };
+}
+
+/* ---------------------------------------------------------------- *
+ *  Merging + model building                                        *
+ * ---------------------------------------------------------------- */
+function mergeRows(rows) {
+  const byKey = new Map(), out = [];
+  for (const r of rows) {
+    const key = r.code ? 'C:' + r.code.toUpperCase() : 'R:' + r.idx;
+    let tgt = byKey.get(key);
+    if (!tgt) {
+      tgt = Object.assign({}, r, {
+        mergedCount: 1,
+        projectSet: new Set(r.project ? [r.project] : []),
+        supplierRefSet: new Set(r.supplierRef ? [r.supplierRef] : [])
+      });
+      byKey.set(key, tgt); out.push(tgt);
+    } else {
+      tgt.mergedCount++;
+      if (r.qty != null) tgt.qty = (tgt.qty == null ? 0 : tgt.qty) + r.qty;
+      if (r.dateISO && (!tgt.dateISO || r.dateISO < tgt.dateISO)) {
+        tgt.dateISO = r.dateISO; tgt.dateDisplay = r.dateDisplay;
+      }
+      if (r.project) tgt.projectSet.add(r.project);
+      if (r.supplierRef) tgt.supplierRefSet.add(r.supplierRef);
+      if (!tgt.unit && r.unit) tgt.unit = r.unit;
+      if (!tgt.category && r.category) tgt.category = r.category;
+      if (!tgt.flag && r.flag) tgt.flag = r.flag;
+    }
+  }
+  for (const r of out) {
+    r.project = [...r.projectSet].join(', ');     delete r.projectSet;
+    r.supplierRef = [...r.supplierRefSet].join(', '); delete r.supplierRefSet;
+  }
+  return out;
+}
+
+function sumQty(rows) {
+  let s = 0;
+  for (const r of rows) if (r.qty != null) s += r.qty;
+  return round3(s);
+}
+
+function buildModel(parsedRows, rules, opts) {
+  const compiled = compileRules(rules);
+  const rows = parsedRows.map(r => Object.assign({}, r));
+  for (const r of rows) {
+    const d = detectSupplier(r.code, r.name, compiled);
+    r.supplier = d.supplier; r.method = d.method;
+  }
+  for (const r of rows) r.flag = getFlag(r, compiled);
+
+  let work = opts.mergeDuplicates ? mergeRows(rows) : rows;
+  for (const r of work) {
+    const notes = [];
+    if (r.mergedCount > 1) notes.push('Merged ' + r.mergedCount + ' lines');
+    if (r.flag) notes.push('⚠ ' + r.flag);
+    r.notes = notes.join(' · ');
+  }
+
+  const flaggedAll = work.filter(r => r.flag);
+  const normal = work.filter(r => !r.flag);
+  const keptFlagged = opts.excludeFlagged ? [] : flaggedAll;
+
+  const gmap = new Map();
+  for (const r of normal) {
+    if (!gmap.has(r.supplier)) gmap.set(r.supplier, []);
+    gmap.get(r.supplier).push(r);
+  }
+  const groups = [...gmap.entries()].map(([name, rs]) => ({
+    name, rows: rs,
+    tier: name === compiled.generic ? 3 : (compiled.categoryGroups.has(name) ? 2 : 1)
+  }));
+  groups.sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+
+  let n = 0;
+  for (const g of groups) {
+    g.batchNo = ++n;
+    g.color = g.name === compiled.generic
+      ? { bg: 'E5E7EB', head: 'D1D5DB' }
+      : pastelPair(g.batchNo - 1);
+    g.rows.sort((a, b) => (a.code || '').localeCompare(b.code || '') || (a.name || '').localeCompare(b.name || ''));
+    const cset = new Set(); let noCode = 0;
+    for (const r of g.rows) { if (r.code) cset.add(r.code.toUpperCase()); else noCode++; }
+    g.uniqueCodes = cset.size + noCode;
+    g.totalQty = sumQty(g.rows);
+  }
+
+  let flaggedGroup = null;
+  if (keptFlagged.length) {
+    keptFlagged.sort((a, b) =>
+      (a.supplier || '').localeCompare(b.supplier || '') || (a.code || '').localeCompare(b.code || ''));
+    const cset = new Set(); let noCode = 0;
+    for (const r of keptFlagged) { if (r.code) cset.add(r.code.toUpperCase()); else noCode++; }
+    flaggedGroup = {
+      name: 'Flagged / Excluded', rows: keptFlagged,
+      color: { bg: 'FFC7CE', head: 'F8A8B0' },
+      uniqueCodes: cset.size + noCode, totalQty: sumQty(keptFlagged)
+    };
+  }
+
+  const genericGroup = groups.find(g => g.name === compiled.generic);
+  const biggest = [...groups].sort((a, b) => b.rows.length - a.rows.length).slice(0, 3)
+    .map(g => ({ name: g.name, lines: g.rows.length }));
+  const methodCounts = { prefix: 0, keyword: 0, special: 0, none: 0 };
+  for (const r of work) methodCounts[r.method] = (methodCounts[r.method] || 0) + 1;
+
+  return {
+    groups, flaggedGroup, compiledGeneric: compiled.generic,
+    stats: {
+      totalParsed: parsedRows.length,
+      afterMerge: work.length,
+      mergedAway: parsedRows.length - work.length,
+      batches: groups.length,
+      biggest,
+      genericLines: genericGroup ? genericGroup.rows.length : 0,
+      visibleLines: normal.length + keptFlagged.length,
+      flaggedLines: flaggedAll.length,
+      flaggedExcluded: opts.excludeFlagged,
+      methodCounts
+    }
+  };
+}
+
+/* ---------------------------------------------------------------- *
+ *  Styled XLSX export (ExcelJS)                                    *
+ * ---------------------------------------------------------------- */
+const EXPORT_COLUMNS = [
+  { header: 'Supplier / Brand',  key: 'supplier',    width: 26 },
+  { header: 'Product Code',      key: 'code',        width: 22 },
+  { header: 'Product Name',      key: 'name',        width: 62 },
+  { header: 'Qty',               key: 'qty',         width: 10 },
+  { header: 'Unit',              key: 'unit',        width: 9  },
+  { header: 'Delivery Date',     key: 'date',        width: 14 },
+  { header: 'Existing Supplier', key: 'supplierRef', width: 20 },
+  { header: 'Category',          key: 'category',    width: 22 },
+  { header: 'Project ID',        key: 'project',     width: 20 },
+  { header: 'Notes',             key: 'notes',       width: 32 }
+];
+
+async function buildWorkbook(ExcelJSRef, model) {
+  const wb = new ExcelJSRef.Workbook();
+  wb.creator = 'Procurement Batching Tool';
+  wb.created = new Date();
+
+  const thin = { style: 'thin', color: { argb: 'FFE3E6EB' } };
+  const border = { top: thin, left: thin, bottom: thin, right: thin };
+  const styleHeaderRow = row => {
+    row.height = 22;
+    row.eachCell({ includeEmpty: true }, cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+      cell.alignment = { vertical: 'middle' };
+      cell.border = border;
+    });
+  };
+
+  /* Sheet 1 — Supplier Batches */
+  const ws = wb.addWorksheet('Supplier Batches', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = EXPORT_COLUMNS.map(c => ({ header: c.header, key: c.key, width: c.width }));
+  styleHeaderRow(ws.getRow(1));
+
+  const addDataRow = (r, bg, flagged) => {
+    const row = ws.addRow({
+      supplier: r.supplier,
+      code: r.code,
+      name: r.name,
+      qty: r.qty != null ? r.qty : (r.qtyRaw == null ? '' : String(r.qtyRaw)),
+      unit: r.unit,
+      date: r.dateISO || r.dateDisplay || '',
+      supplierRef: r.supplierRef,
+      category: r.category,
+      project: r.project,
+      notes: r.notes || ''
+    });
+    row.eachCell({ includeEmpty: true }, cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + bg } };
+      cell.border = border;
+      cell.alignment = { vertical: 'middle' };
+      if (flagged) cell.font = { color: { argb: 'FF9C0006' } };
+    });
+  };
+  for (const g of model.groups) for (const r of g.rows) addDataRow(r, g.color.bg, false);
+  if (model.flaggedGroup) for (const r of model.flaggedGroup.rows) addDataRow(r, model.flaggedGroup.color.bg, true);
+  ws.autoFilter = 'A1:J1';
+
+  /* Sheet 2 — Batch Summary */
+  const ws2 = wb.addWorksheet('Batch Summary', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws2.columns = [
+    { header: 'Batch #',          key: 'b', width: 9  },
+    { header: 'Supplier / Brand', key: 's', width: 32 },
+    { header: 'Lines',            key: 'l', width: 9  },
+    { header: 'Unique Codes',     key: 'u', width: 14 },
+    { header: 'Total Qty',        key: 'q', width: 12 }
+  ];
+  styleHeaderRow(ws2.getRow(1));
+  const addSummaryRow = (vals, bg, flagged) => {
+    const row = ws2.addRow(vals);
+    row.eachCell({ includeEmpty: true }, cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + bg } };
+      cell.border = border;
+      cell.alignment = { vertical: 'middle' };
+      if (flagged) cell.font = { color: { argb: 'FF9C0006' } };
+    });
+  };
+  for (const g of model.groups)
+    addSummaryRow([g.batchNo, g.name, g.rows.length, g.uniqueCodes, g.totalQty], g.color.bg, false);
+  if (model.flaggedGroup) {
+    const fg = model.flaggedGroup;
+    addSummaryRow(['—', fg.name + ' (kept at bottom)', fg.rows.length, fg.uniqueCodes, fg.totalQty], fg.color.bg, true);
+  }
+  return wb;
+}
+
+function exportFilename(orig) {
+  const base = String(orig || 'export').replace(/\.(xlsx|xlsm|xls|csv)$/i, '');
+  return 'Purchase_Batches_' + base + '.xlsx';
+}
+
+/* node test hook (no effect in the browser) */
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    DEFAULT_RULES, compileRules, detectSupplier, getFlag, keywordHit,
+    parseQty, excelDateToParts, normHeader, findHeader, parseRows,
+    mergeRows, buildModel, buildWorkbook, exportFilename, pastelPair, COLUMN_DEFS
+  };
+}
+/*==PURE_LOGIC_END==*/
+
+/* ================================================================ *
+ *  UI layer (browser only)                                         *
+ * ================================================================ */
+if (typeof document !== 'undefined') (function () {
+
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const LS_KEY = 'procurementBatchingRules.v1';
+  const state = { fileName: null, sheetName: null, parsed: null, model: null, rules: deepCopyRules(DEFAULT_RULES) };
+
+  function deepCopyRules(r) { return JSON.parse(JSON.stringify(r)); }
+
+  /* ---------- library loading (cdnjs primary, jsdelivr/unpkg fallback) ---------- */
+  const FALLBACKS = {
+    XLSX: ['https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+           'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js'],
+    ExcelJS: ['https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',
+              'https://unpkg.com/exceljs@4.4.0/dist/exceljs.min.js']
+  };
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = res; s.onerror = () => { s.remove(); rej(new Error(src)); };
+      document.head.appendChild(s);
+    });
+  }
+  async function ensureLib(globalName) {
+    if (window[globalName]) return true;
+    for (const url of FALLBACKS[globalName]) {
+      try { await loadScript(url); } catch (e) { /* try next */ }
+      if (window[globalName]) return true;
+    }
+    return !!window[globalName];
+  }
+  async function ensureLibs() {
+    const okRead = await ensureLib('XLSX');
+    const okWrite = await ensureLib('ExcelJS');
+    const banner = $('libBanner');
+    if (!okRead || !okWrite) {
+      banner.style.display = 'block';
+      banner.textContent = 'Could not load the Excel libraries (' +
+        [!okRead && 'SheetJS', !okWrite && 'ExcelJS'].filter(Boolean).join(', ') +
+        ') from cdnjs / jsdelivr / unpkg. Open this file once with an internet connection — afterwards your browser will usually serve them from cache.';
+    } else banner.style.display = 'none';
+    return okRead && okWrite;
+  }
+
+  /* ---------- upload ---------- */
+  const dz = $('dropzone'), fi = $('fileInput');
+  dz.addEventListener('click', () => fi.click());
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('drag');
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+  fi.addEventListener('change', () => { if (fi.files[0]) handleFile(fi.files[0]); fi.value = ''; });
+
+  function showErr(msg) {
+    const b = $('errBanner'); b.style.display = msg ? 'block' : 'none'; b.textContent = msg || '';
+  }
+  function showParseWarnings(list) {
+    const b = $('parseBanner');
+    if (!list || !list.length) { b.style.display = 'none'; b.innerHTML = ''; return; }
+    b.style.display = 'block';
+    b.innerHTML = '<b>Warnings</b><ul>' + list.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>';
+  }
+
+  async function handleFile(file) {
+    showErr('');
+    if (!(await ensureLibs())) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
+      const sheetName = wb.SheetNames[0];
+      if (!sheetName) { showErr('The workbook contains no sheets.'); return; }
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true, defval: null });
+      const headerInfo = findHeader(aoa);
+      const warnings = [];
+      if (headerInfo.score === 0) {
+        showErr('Could not find any of the expected Lithuanian columns (Prekės Nr., Produkto pavadinimas, …) in the first 15 rows. Is this the right file?');
+        return;
+      }
+      if (headerInfo.map.code == null && headerInfo.map.name == null) {
+        showErr('Neither “Prekės Nr.” nor “Produkto pavadinimas” was found — supplier detection is impossible without at least one of them.');
+        return;
+      }
+      if (headerInfo.idx > 0) warnings.push('Header row detected at spreadsheet row ' + (headerInfo.idx + 1) + '.');
+      const parsed = parseRows(aoa, headerInfo);
+      state.fileName = file.name;
+      state.sheetName = sheetName;
+      state.parsed = parsed;
+      state.headerWarnings = warnings;
+      $('fileInfo').style.display = 'block';
+      $('fileInfo').innerHTML =
+        '<span class="chip">📄 ' + esc(file.name) + '</span>' +
+        '<span class="chip">sheet: ' + esc(sheetName) + '</span>' +
+        '<span class="chip">' + parsed.rows.length + ' data rows</span>';
+      process();
+    } catch (err) {
+      console.error(err);
+      showErr('Failed to read the file: ' + (err && err.message ? err.message : err));
+    }
+  }
+
+  /* ---------- processing + rendering ---------- */
+  $('optMerge').addEventListener('change', () => { if (state.parsed) process(); });
+  $('optExclude').addEventListener('change', () => { if (state.parsed) process(); });
+
+  function process() {
+    if (!state.parsed) return;
+    state.model = buildModel(state.parsed.rows, state.rules, {
+      mergeDuplicates: $('optMerge').checked,
+      excludeFlagged: $('optExclude').checked
+    });
+    showParseWarnings([...(state.headerWarnings || []), ...state.parsed.warnings]);
+    renderStats();
+    renderSummary();
+    renderDetail();
+    $('downloadRow').classList.add('show');
+    $('downloadName').textContent = exportFilename(state.fileName);
+  }
+
+  const fmtQty = n => n == null ? '' : String(round3(n));
+
+  function renderStats() {
+    const st = state.model.stats;
+    $('stats').style.display = 'block';
+    $('stLines').textContent = st.totalParsed;
+    $('stLinesExtra').textContent = st.mergedAway > 0
+      ? '→ ' + st.afterMerge + ' after merging duplicates (' + st.mergedAway + ' folded in)' : '';
+    $('stBatches').textContent = st.batches;
+    $('stBiggest').textContent = st.biggest.length ? st.biggest[0].lines : 0;
+    $('stBiggestExtra').innerHTML = st.biggest.map(b => esc(b.name) + ' — ' + b.lines).join('<br>');
+    $('stGeneric').textContent = st.genericLines;
+    $('stGenericExtra').textContent = st.afterMerge
+      ? (100 * st.genericLines / st.afterMerge).toFixed(1) + '% of lines' : '';
+    $('stFlagged').textContent = st.flaggedLines;
+    $('stFlaggedExtra').textContent = st.flaggedLines
+      ? (st.flaggedExcluded ? 'excluded from export' : 'kept at bottom, marked red') : '';
+    const mc = st.methodCounts;
+    $('methodline').textContent = 'Detection: ' + (mc.prefix || 0) + ' by code prefix · ' +
+      (mc.keyword || 0) + ' by name keyword · ' + (mc.special || 0) + ' by special rules · ' +
+      (mc.none || 0) + ' unidentified.';
+  }
+
+  function renderSummary() {
+    const tb = $('summaryTable').querySelector('tbody');
+    let html = '';
+    for (const g of state.model.groups) {
+      html += '<tr style="background:#' + g.color.bg + '">' +
+        '<td class="num">' + g.batchNo + '</td>' +
+        '<td><span class="swatch" style="background:#' + g.color.head + '"></span>' + esc(g.name) + '</td>' +
+        '<td class="num">' + g.rows.length + '</td>' +
+        '<td class="num">' + g.uniqueCodes + '</td>' +
+        '<td class="num">' + fmtQty(g.totalQty) + '</td></tr>';
+    }
+    const fg = state.model.flaggedGroup;
+    if (fg) {
+      html += '<tr class="flagrow"><td class="num">—</td><td>⚠ ' + esc(fg.name) + ' (kept at bottom)</td>' +
+        '<td class="num">' + fg.rows.length + '</td><td class="num">' + fg.uniqueCodes + '</td>' +
+        '<td class="num">' + fmtQty(fg.totalQty) + '</td></tr>';
+    }
+    tb.innerHTML = html;
+    $('summaryCard').classList.remove('hidden');
+  }
+
+  function renderDetail() {
+    const tb = $('detailTable').querySelector('tbody');
+    const cell = (v, cls) => '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(v) + '</td>';
+    const rowHtml = (r, bg, extraClass) =>
+      '<tr' + (extraClass ? ' class="' + extraClass + '"' : '') +
+      (bg ? ' style="background:#' + bg + '"' : '') + '>' +
+      cell(r.supplier) + cell(r.code) + cell(r.name) +
+      cell(r.qty != null ? fmtQty(r.qty) : (r.qtyRaw == null ? '' : String(r.qtyRaw)), 'num') +
+      cell(r.unit) + cell(r.dateISO || r.dateDisplay || '') + cell(r.supplierRef) +
+      cell(r.category) + cell(r.project) + cell(r.notes || '') + '</tr>';
+    let html = '';
+    for (const g of state.model.groups) {
+      html += '<tr class="ghead" style="background:#' + g.color.head + '"><td colspan="10">' +
+        'Batch ' + g.batchNo + ' — ' + esc(g.name) + ' · ' + g.rows.length + ' line' +
+        (g.rows.length === 1 ? '' : 's') + ' · Σ ' + fmtQty(g.totalQty) + '</td></tr>';
+      for (const r of g.rows) html += rowHtml(r, g.color.bg, '');
+    }
+    const fg = state.model.flaggedGroup;
+    if (fg) {
+      html += '<tr class="fhead"><td colspan="10">⚠ Flagged rows — review before ordering (' +
+        fg.rows.length + ')</td></tr>';
+      for (const r of fg.rows) html += rowHtml(r, null, 'flagrow');
+    }
+    tb.innerHTML = html;
+    $('detailCard').classList.remove('hidden');
+  }
+
+  /* ---------- download ---------- */
+  $('downloadBtn').addEventListener('click', async () => {
+    if (!state.model) return;
+    if (!(await ensureLibs())) return;
+    try {
+      const wb = await buildWorkbook(window.ExcelJS, state.model);
+      const buf = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = exportFilename(state.fileName);
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) {
+      console.error(err);
+      showErr('Export failed: ' + (err && err.message ? err.message : err));
+    }
+  });
+
+  /* ---------- rules panel ---------- */
+  const ta = $('rulesTA'), msg = $('rulesMsg');
+  function setRulesMsg(text, ok) { msg.textContent = text; msg.className = ok ? 'ok' : 'err'; }
+  function rulesToTextarea() { ta.value = JSON.stringify(state.rules, null, 2); }
+
+  function validateRules(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('Rules must be a JSON object.');
+    for (const k of ['prefixMap', 'keywordMap'])
+      if (obj[k] != null && (typeof obj[k] !== 'object' || Array.isArray(obj[k])))
+        throw new Error('"' + k + '" must be an object of {"pattern": "Supplier"} pairs.');
+    for (const k of ['conditionalPrefixes', 'specialNameRules', 'categoryGroups'])
+      if (obj[k] != null && !Array.isArray(obj[k]))
+        throw new Error('"' + k + '" must be an array.');
+    if (!obj.prefixMap && !obj.keywordMap)
+      throw new Error('Rules need at least a "prefixMap" or a "keywordMap".');
+    compileRules(obj);                       // throws on broken structure
+    return obj;
+  }
+
+  $('applyRulesBtn').addEventListener('click', () => {
+    try {
+      const obj = validateRules(JSON.parse(ta.value));
+      state.rules = obj;
+      try { localStorage.setItem(LS_KEY, JSON.stringify(obj)); } catch (e) { /* file:// quirks */ }
+      markRulesOrigin('custom rules active');
+      setRulesMsg('Applied ✓  (' + Object.keys(obj.prefixMap || {}).length + ' prefixes, ' +
+        Object.keys(obj.keywordMap || {}).length + ' keywords)', true);
+      if (state.parsed) process();
+    } catch (err) {
+      setRulesMsg('Not applied — ' + err.message, false);
+    }
+  });
+
+  $('resetRulesBtn').addEventListener('click', () => {
+    state.rules = deepCopyRules(DEFAULT_RULES);
+    rulesToTextarea();
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    markRulesOrigin(null);
+    setRulesMsg('Built-in defaults restored.', true);
+    if (state.parsed) process();
+  });
+
+  $('exportRulesBtn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(state.rules, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'procurement-batching-rules.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+
+  $('importRulesBtn').addEventListener('click', () => $('importRulesInput').click());
+  $('importRulesInput').addEventListener('change', async () => {
+    const f = $('importRulesInput').files[0];
+    if (!f) return;
+    try {
+      ta.value = await f.text();
+      $('applyRulesBtn').click();
+      $('rulesDetails').open = true;
+    } catch (err) { setRulesMsg('Import failed — ' + err.message, false); }
+    $('importRulesInput').value = '';
+  });
+
+  function markRulesOrigin(text) {
+    const el = $('rulesOrigin');
+    if (text) { el.textContent = text; el.classList.remove('hidden'); }
+    else el.classList.add('hidden');
+  }
+
+  /* ---------- init ---------- */
+  (function init() {
+    try {
+      const saved = localStorage.getItem(LS_KEY);
+      if (saved) {
+        const obj = validateRules(JSON.parse(saved));
+        state.rules = obj;
+        markRulesOrigin('custom rules loaded from browser storage');
+      }
+    } catch (e) { /* corrupted saved rules → defaults */ }
+    rulesToTextarea();
+    ensureLibs();
+  })();
+
+})();
+</script>
+</body>
+</html>
